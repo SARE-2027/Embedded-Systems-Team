@@ -1,5 +1,4 @@
-../Core/Src/main.c:64:13:on_button_event	6
-../Core/Src/main.c:96:13:print_telemetry_report	46
-../Core/Src/main.c:302:5:main	16
-../Core/Src/main.c:456:6:SystemClock_Config	3
-../Core/Src/main.c:504:6:Error_Handler	1
+../Core/Src/main.c:71:5:main	9
+../Core/Src/main.c:144:6:SystemClock_Config	3
+../Core/Src/main.c:197:6:HAL_TIM_PeriodElapsedCallback	2
+../Core/Src/main.c:215:6:Error_Handler	1

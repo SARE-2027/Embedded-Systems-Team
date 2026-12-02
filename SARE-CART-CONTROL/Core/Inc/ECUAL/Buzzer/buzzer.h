@@ -81,10 +81,15 @@ typedef enum {
 /* System Event Melody Presets */
 typedef enum {
     BUZZER_MELODY_NONE = 0,
-    BUZZER_MELODY_ITEM_ADDED,     /* Upbeat ascending chime (C6 -> E6): Item put into cart */
+    BUZZER_MELODY_NFC_READ,       /* Crisp NFC card tapped acknowledge (E6 -> G6) */
+    BUZZER_MELODY_CART_READY,     /* NFC + Visa POS OK -> Cart activated (C5->E5->G5->B5->C6) */
+    BUZZER_MELODY_ITEM_ADDED,     /* Upbeat ascending chime (C6 -> E6): Product scanned OK */
     BUZZER_MELODY_ITEM_REMOVED,   /* Descending chime (E6 -> C6): Item removed from cart */
-    BUZZER_MELODY_CART_ERROR,     /* Dual low harsh buzz (A4 x 2): Weight mismatch / Error */
+    BUZZER_MELODY_CART_ERROR,     /* Camera confusion / mismatch warning (A4 x 2 -> G4) */
     BUZZER_MELODY_SUCCESS,        /* Happy 4-tone victory arpeggio: Checkout / Payment OK */
+    BUZZER_MELODY_DOCKED,         /* Descending chime: Cart returned to docking station */
+    BUZZER_MELODY_STAFF_CALL,     /* Friendly two-tone ding-dong: Customer pressed Help button */
+    BUZZER_MELODY_THEFT_ALARM,    /* Urgent siren burst: GPS Theft / Exit Alert */
     BUZZER_MELODY_BOOT,           /* Warm power-on welcome chime (C5 -> G5 -> C6) */
     BUZZER_MELODY_CLICK           /* Ultra-short 25ms crisp keypress tick */
 } buzzer_preset_t;
