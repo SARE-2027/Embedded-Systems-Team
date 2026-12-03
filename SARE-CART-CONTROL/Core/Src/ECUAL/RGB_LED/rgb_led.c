@@ -4,12 +4,11 @@
  *  rgb_led.c  -  Universal RGB LED Strip Driver (STM32F401RCTx)
  *
  *  Features:
- *    - Supports both Common Anode and Common Cathode RGB LED strips.
- *    - Configurable to any 3 GPIO pins on any port.
- *    - Rich preset color palette with one-call color selection.
- *    - Full 24-bit custom RGB (0-255 per channel) with software PWM blending.
- *    - Independent brightness scaling (0 - 100%).
- *    - Direct atomic register pin control (BSRR).
+ *    - Supports both Hardware Timer PWM (e.g. TIM4 CH2/CH3/CH4 on PB7/PB8/PB9)
+ *      with zero CPU flicker, AND software GPIO fallback when tim == NULL.
+ *    - Supports both Common Anode and Common Cathode LED strips.
+ *    - Rich preset color palette + 24-bit custom RGB + brightness scaling.
+ *    - Built-in non-blocking blink pattern engine (SOLID / SLOW / NORMAL / FAST / DOUBLE).
  */
 
 /******************* Section 1 : Includes *******************/
@@ -32,7 +31,7 @@ static const rgb_color_val_t m_color_palette[] = {
     [RGB_COLOR_WARM_WHITE] = { 255U, 230U, 180U },
     [RGB_COLOR_YELLOW]     = { 255U, 255U,   0U },
     [RGB_COLOR_CYAN]       = {   0U, 255U, 255U },
-    [RGB_COLOR_MAGENTA]    = { 255U,   0U, 255U },
+    [RGB_COLOR_MAGENTA]    = { 255,    0U, 255U },
     [RGB_COLOR_ORANGE]     = { 255U, 120U,   0U },
     [RGB_COLOR_PURPLE]     = { 160U,  32U, 240U },
     [RGB_COLOR_PINK]       = { 255U, 105U, 180U },
@@ -51,9 +50,13 @@ static const rgb_color_val_t m_color_palette[] = {
 
 static GPIO_TypeDef *rgb_led_port_of(uint8 pin_id);
 static void          rgb_led_gpio_clk_enable(const GPIO_TypeDef *port);
-static void          rgb_led_apply_static(rgb_led_t *led);
-static void          rgb_led_update_active_val(rgb_led_t *led);
+static void          rgb_led_tim_clk_enable(const TIM_TypeDef *tim);
+static uint32        rgb_led_tim_clk_hz(const TIM_TypeDef *tim);
+static void          rgb_led_hw_pwm_cfg_ch(TIM_TypeDef *tim, uint8 ch);
+static void          rgb_led_hw_pwm_set_ch(TIM_TypeDef *tim, uint8 ch, rgb_led_type_t type, uint8 val);
 static void          rgb_led_write_channel(GPIO_TypeDef *port, uint16 pin, rgb_led_type_t type, bool state);
+static void          rgb_led_update_active_val(rgb_led_t *led);
+static void          rgb_led_apply_output(rgb_led_t *led, bool output_on);
 
 /*************** Section 5 : Software Interfaces Definitions (APIs) ****************/
 
@@ -76,33 +79,79 @@ Std_ReturnType rgb_led_init(rgb_led_t *led, const rgb_led_cfg_t *cfg)
         return E_NOT_OK;
     }
 
-    led->type          = cfg->type;
-    led->brightness    = RGB_DEFAULT_BRIGHTNESS;
-    led->current_color = RGB_COLOR_OFF;
-    led->target_val    = (rgb_color_val_t){0U, 0U, 0U};
-    led->active_val    = (rgb_color_val_t){0U, 0U, 0U};
-    led->pwm_step      = 0U;
-    led->is_on         = false;
+    led->type           = cfg->type;
+    led->tim            = cfg->tim;
+    led->red_ch         = cfg->red_ch;
+    led->green_ch       = cfg->green_ch;
+    led->blue_ch        = cfg->blue_ch;
+    led->brightness     = RGB_DEFAULT_BRIGHTNESS;
+    led->current_color  = RGB_COLOR_OFF;
+    led->pattern        = RGB_PATTERN_SOLID;
+    led->target_val     = (rgb_color_val_t){0U, 0U, 0U};
+    led->active_val     = (rgb_color_val_t){0U, 0U, 0U};
+    led->pwm_step       = 0U;
+    led->pattern_tick   = HAL_GetTick();
+    led->blink_phase_on = true;
+    led->is_on          = false;
 
-    /* Initialize Red pin */
     rgb_led_gpio_clk_enable(led->red_port);
-    gpio.Pin   = led->red_pin;
-    gpio.Mode  = GPIO_MODE_OUTPUT_PP;
+    rgb_led_gpio_clk_enable(led->green_port);
+    rgb_led_gpio_clk_enable(led->blue_port);
+
     gpio.Pull  = GPIO_NOPULL;
     gpio.Speed = GPIO_SPEED_FREQ_HIGH;
-    HAL_GPIO_Init(led->red_port, &gpio);
 
-    /* Initialize Green pin */
-    rgb_led_gpio_clk_enable(led->green_port);
-    gpio.Pin   = led->green_pin;
-    HAL_GPIO_Init(led->green_port, &gpio);
+    if (led->tim != NULL) {
+        /* Hardware PWM output (zero CPU flicker under RTOS) */
+        gpio.Mode      = GPIO_MODE_AF_PP;
+        gpio.Alternate = (cfg->tim_af != 0U) ? cfg->tim_af : GPIO_AF2_TIM4;
 
-    /* Initialize Blue pin */
-    rgb_led_gpio_clk_enable(led->blue_port);
-    gpio.Pin   = led->blue_pin;
-    HAL_GPIO_Init(led->blue_port, &gpio);
+        gpio.Pin = led->red_pin;
+        HAL_GPIO_Init(led->red_port, &gpio);
 
-    /* Set default state: all OFF */
+        gpio.Pin = led->green_pin;
+        HAL_GPIO_Init(led->green_port, &gpio);
+
+        gpio.Pin = led->blue_pin;
+        HAL_GPIO_Init(led->blue_port, &gpio);
+
+        rgb_led_tim_clk_enable(led->tim);
+
+        /* Configure timer base at 1 MHz tick, ARR = 255 -> ~3.9 kHz PWM */
+        uint32 tim_clk = rgb_led_tim_clk_hz(led->tim);
+        uint32 psc = (tim_clk / RGB_LED_HW_PWM_FREQ_HZ);
+        if (psc > 0U) { psc -= 1U; }
+
+        led->tim->CR1 &= ~TIM_CR1_CEN;
+        led->tim->PSC  = (uint16)psc;
+        led->tim->ARR  = RGB_LED_HW_PWM_ARR;
+
+        rgb_led_hw_pwm_cfg_ch(led->tim, led->red_ch);
+        rgb_led_hw_pwm_cfg_ch(led->tim, led->green_ch);
+        rgb_led_hw_pwm_cfg_ch(led->tim, led->blue_ch);
+
+#if defined(TIM1)
+        if (led->tim == TIM1) {
+            led->tim->BDTR |= TIM_BDTR_MOE;
+        }
+#endif
+        led->tim->CR1 |= TIM_CR1_ARPE;
+        led->tim->EGR |= TIM_EGR_UG;
+        led->tim->CR1 |= TIM_CR1_CEN;
+    } else {
+        /* Fallback GPIO Push-Pull */
+        gpio.Mode = GPIO_MODE_OUTPUT_PP;
+
+        gpio.Pin = led->red_pin;
+        HAL_GPIO_Init(led->red_port, &gpio);
+
+        gpio.Pin = led->green_pin;
+        HAL_GPIO_Init(led->green_port, &gpio);
+
+        gpio.Pin = led->blue_pin;
+        HAL_GPIO_Init(led->blue_port, &gpio);
+    }
+
     (void)rgb_led_off(led);
 
     return E_OK;
@@ -110,16 +159,24 @@ Std_ReturnType rgb_led_init(rgb_led_t *led, const rgb_led_cfg_t *cfg)
 
 Std_ReturnType rgb_led_set_color(rgb_led_t *led, rgb_color_t color)
 {
+    return rgb_led_set_pattern(led, color, RGB_PATTERN_SOLID);
+}
+
+Std_ReturnType rgb_led_set_pattern(rgb_led_t *led, rgb_color_t color, rgb_pattern_t pattern)
+{
     if ((NULL == led) || ((uint8)color >= PALETTE_SIZE)) {
         return E_NOT_OK;
     }
 
-    led->current_color = color;
-    led->target_val    = m_color_palette[(uint8)color];
-    led->is_on         = (color != RGB_COLOR_OFF);
+    led->current_color  = color;
+    led->pattern        = pattern;
+    led->target_val     = m_color_palette[(uint8)color];
+    led->is_on          = (color != RGB_COLOR_OFF);
+    led->pattern_tick   = HAL_GetTick();
+    led->blink_phase_on = led->is_on;
 
     rgb_led_update_active_val(led);
-    rgb_led_apply_static(led);
+    rgb_led_apply_output(led, led->blink_phase_on);
 
     return E_OK;
 }
@@ -130,12 +187,14 @@ Std_ReturnType rgb_led_set_rgb(rgb_led_t *led, uint8 r, uint8 g, uint8 b)
         return E_NOT_OK;
     }
 
-    led->current_color = RGB_COLOR_CUSTOM;
-    led->target_val    = (rgb_color_val_t){ r, g, b };
-    led->is_on         = ((r > 0U) || (g > 0U) || (b > 0U));
+    led->current_color  = RGB_COLOR_CUSTOM;
+    led->pattern        = RGB_PATTERN_SOLID;
+    led->target_val     = (rgb_color_val_t){ r, g, b };
+    led->is_on          = ((r > 0U) || (g > 0U) || (b > 0U));
+    led->blink_phase_on = led->is_on;
 
     rgb_led_update_active_val(led);
-    rgb_led_apply_static(led);
+    rgb_led_apply_output(led, led->blink_phase_on);
 
     return E_OK;
 }
@@ -152,7 +211,7 @@ Std_ReturnType rgb_led_set_brightness(rgb_led_t *led, uint8 brightness_pct)
 
     led->brightness = brightness_pct;
     rgb_led_update_active_val(led);
-    rgb_led_apply_static(led);
+    rgb_led_apply_output(led, led->is_on && led->blink_phase_on);
 
     return E_OK;
 }
@@ -163,11 +222,14 @@ Std_ReturnType rgb_led_off(rgb_led_t *led)
         return E_NOT_OK;
     }
 
-    led->current_color = RGB_COLOR_OFF;
-    led->active_val    = (rgb_color_val_t){ 0U, 0U, 0U };
-    led->is_on         = false;
+    led->current_color  = RGB_COLOR_OFF;
+    led->pattern        = RGB_PATTERN_SOLID;
+    led->target_val     = (rgb_color_val_t){ 0U, 0U, 0U };
+    led->active_val     = (rgb_color_val_t){ 0U, 0U, 0U };
+    led->is_on          = false;
+    led->blink_phase_on = false;
 
-    rgb_led_apply_static(led);
+    rgb_led_apply_output(led, false);
 
     return E_OK;
 }
@@ -180,16 +242,8 @@ Std_ReturnType rgb_led_toggle(rgb_led_t *led)
 
     if (led->is_on) {
         return rgb_led_off(led);
-    } else {
-        if (led->current_color == RGB_COLOR_OFF) {
-            return rgb_led_set_color(led, RGB_COLOR_WHITE);
-        } else {
-            led->is_on = true;
-            rgb_led_update_active_val(led);
-            rgb_led_apply_static(led);
-            return E_OK;
-        }
     }
+    return rgb_led_set_color(led, RGB_COLOR_WHITE);
 }
 
 rgb_color_t rgb_led_get_color(const rgb_led_t *led)
@@ -198,6 +252,14 @@ rgb_color_t rgb_led_get_color(const rgb_led_t *led)
         return RGB_COLOR_OFF;
     }
     return led->current_color;
+}
+
+rgb_pattern_t rgb_led_get_pattern(const rgb_led_t *led)
+{
+    if (NULL == led) {
+        return RGB_PATTERN_SOLID;
+    }
+    return led->pattern;
 }
 
 Std_ReturnType rgb_led_get_rgb(const rgb_led_t *led, rgb_color_val_t *out)
@@ -211,32 +273,64 @@ Std_ReturnType rgb_led_get_rgb(const rgb_led_t *led, rgb_color_val_t *out)
 
 void rgb_led_task(rgb_led_t *led)
 {
-    uint8 r_steps;
-    uint8 g_steps;
-    uint8 b_steps;
-
     if ((NULL == led) || !led->is_on) {
         return;
     }
 
-    /* Convert 0-255 active values to 0-(RGB_LED_PWM_STEPS) threshold */
-    r_steps = (uint8)(((uint16)led->active_val.r * (uint16)RGB_LED_PWM_STEPS) >> 8U);
-    g_steps = (uint8)(((uint16)led->active_val.g * (uint16)RGB_LED_PWM_STEPS) >> 8U);
-    b_steps = (uint8)(((uint16)led->active_val.b * (uint16)RGB_LED_PWM_STEPS) >> 8U);
+    /* Update blink phase state machine */
+    if (led->pattern != RGB_PATTERN_SOLID) {
+        uint32 now     = HAL_GetTick();
+        uint32 elapsed = now - led->pattern_tick;
+        bool   want_on = true;
 
-    /* If purely static digital state (all 0 or max), skip software PWM to save cycles */
-    if (((r_steps == 0U) || (r_steps >= (RGB_LED_PWM_STEPS - 1U))) &&
-        ((g_steps == 0U) || (g_steps >= (RGB_LED_PWM_STEPS - 1U))) &&
-        ((b_steps == 0U) || (b_steps >= (RGB_LED_PWM_STEPS - 1U)))) {
-        return;
+        switch (led->pattern) {
+            case RGB_PATTERN_BLINK_SLOW:
+                want_on = ((elapsed % 1000UL) < 500UL);
+                break;
+
+            case RGB_PATTERN_BLINK_NORMAL:
+                want_on = ((elapsed % 600UL) < 300UL);
+                break;
+
+            case RGB_PATTERN_BLINK_FAST:
+                want_on = ((elapsed % 260UL) < 130UL);
+                break;
+
+            case RGB_PATTERN_BLINK_DOUBLE: {
+                uint32 phase = elapsed % 1000UL;
+                want_on = ((phase < 120UL) || ((phase >= 240UL) && (phase < 360UL)));
+                break;
+            }
+
+            default:
+                want_on = true;
+                break;
+        }
+
+        if (want_on != led->blink_phase_on) {
+            led->blink_phase_on = want_on;
+            rgb_led_apply_output(led, want_on);
+        }
     }
 
-    /* Software PWM step */
-    led->pwm_step = (uint8)((led->pwm_step + 1U) % RGB_LED_PWM_STEPS);
+    /* Software PWM fallback ONLY when no hardware timer is assigned */
+    if ((led->tim == NULL) && led->blink_phase_on) {
+        uint8 r_steps = (uint8)(((uint16)led->active_val.r * (uint16)RGB_LED_PWM_STEPS) >> 8U);
+        uint8 g_steps = (uint8)(((uint16)led->active_val.g * (uint16)RGB_LED_PWM_STEPS) >> 8U);
+        uint8 b_steps = (uint8)(((uint16)led->active_val.b * (uint16)RGB_LED_PWM_STEPS) >> 8U);
 
-    rgb_led_write_channel(led->red_port,   led->red_pin,   led->type, (led->pwm_step < r_steps));
-    rgb_led_write_channel(led->green_port, led->green_pin, led->type, (led->pwm_step < g_steps));
-    rgb_led_write_channel(led->blue_port,  led->blue_pin,  led->type, (led->pwm_step < b_steps));
+        if (((r_steps == 0U) || (r_steps >= (RGB_LED_PWM_STEPS - 1U))) &&
+            ((g_steps == 0U) || (g_steps >= (RGB_LED_PWM_STEPS - 1U))) &&
+            ((b_steps == 0U) || (b_steps >= (RGB_LED_PWM_STEPS - 1U)))) {
+            return;
+        }
+
+        led->pwm_step = (uint8)((led->pwm_step + 1U) % RGB_LED_PWM_STEPS);
+
+        rgb_led_write_channel(led->red_port,   led->red_pin,   led->type, (led->pwm_step < r_steps));
+        rgb_led_write_channel(led->green_port, led->green_pin, led->type, (led->pwm_step < g_steps));
+        rgb_led_write_channel(led->blue_port,  led->blue_pin,  led->type, (led->pwm_step < b_steps));
+    }
 }
 
 /************** Section 6 : Helper Functions Definitions **************/
@@ -259,10 +353,93 @@ static void rgb_led_gpio_clk_enable(const GPIO_TypeDef *port)
     if      (port == GPIOA) { __HAL_RCC_GPIOA_CLK_ENABLE(); }
     else if (port == GPIOB) { __HAL_RCC_GPIOB_CLK_ENABLE(); }
     else if (port == GPIOC) { __HAL_RCC_GPIOC_CLK_ENABLE(); }
+#if defined(GPIOD)
     else if (port == GPIOD) { __HAL_RCC_GPIOD_CLK_ENABLE(); }
+#endif
+#if defined(GPIOE)
     else if (port == GPIOE) { __HAL_RCC_GPIOE_CLK_ENABLE(); }
+#endif
+#if defined(GPIOH)
     else if (port == GPIOH) { __HAL_RCC_GPIOH_CLK_ENABLE(); }
-    else                    { /* unknown port */ }
+#endif
+}
+
+static void rgb_led_tim_clk_enable(const TIM_TypeDef *tim)
+{
+    if (tim == NULL) { return; }
+#if defined(TIM1)
+    if (tim == TIM1) { __HAL_RCC_TIM1_CLK_ENABLE(); return; }
+#endif
+#if defined(TIM2)
+    if (tim == TIM2) { __HAL_RCC_TIM2_CLK_ENABLE(); return; }
+#endif
+#if defined(TIM3)
+    if (tim == TIM3) { __HAL_RCC_TIM3_CLK_ENABLE(); return; }
+#endif
+#if defined(TIM4)
+    if (tim == TIM4) { __HAL_RCC_TIM4_CLK_ENABLE(); return; }
+#endif
+#if defined(TIM5)
+    if (tim == TIM5) { __HAL_RCC_TIM5_CLK_ENABLE(); return; }
+#endif
+}
+
+static uint32 rgb_led_tim_clk_hz(const TIM_TypeDef *tim)
+{
+#if defined(TIM1)
+    if (tim == TIM1) {
+        uint32 ppre2 = (RCC->CFGR & RCC_CFGR_PPRE2) >> RCC_CFGR_PPRE2_Pos;
+        uint32 pclk2 = HAL_RCC_GetPCLK2Freq();
+        return (ppre2 >= 4U) ? (pclk2 * 2UL) : pclk2;
+    }
+#endif
+    (void)tim;
+    uint32 ppre1 = (RCC->CFGR & RCC_CFGR_PPRE1) >> RCC_CFGR_PPRE1_Pos;
+    uint32 pclk1 = HAL_RCC_GetPCLK1Freq();
+    return (ppre1 >= 4U) ? (pclk1 * 2UL) : pclk1;
+}
+
+static void rgb_led_hw_pwm_cfg_ch(TIM_TypeDef *tim, uint8 ch)
+{
+    if ((tim == NULL) || (ch < 1U) || (ch > 4U)) { return; }
+
+    switch (ch) {
+        case 1U:
+            tim->CCMR1 = (tim->CCMR1 & ~0x00FFUL) | (6U << 4U) | TIM_CCMR1_OC1PE;
+            tim->CCER  = (tim->CCER & ~TIM_CCER_CC1P) | TIM_CCER_CC1E;
+            break;
+        case 2U:
+            tim->CCMR1 = (tim->CCMR1 & ~0xFF00UL) | (6U << 12U) | TIM_CCMR1_OC2PE;
+            tim->CCER  = (tim->CCER & ~TIM_CCER_CC2P) | TIM_CCER_CC2E;
+            break;
+        case 3U:
+            tim->CCMR2 = (tim->CCMR2 & ~0x00FFUL) | (6U << 4U) | TIM_CCMR2_OC3PE;
+            tim->CCER  = (tim->CCER & ~TIM_CCER_CC3P) | TIM_CCER_CC3E;
+            break;
+        case 4U:
+            tim->CCMR2 = (tim->CCMR2 & ~0xFF00UL) | (6U << 12U) | TIM_CCMR2_OC4PE;
+            tim->CCER  = (tim->CCER & ~TIM_CCER_CC4P) | TIM_CCER_CC4E;
+            break;
+        default:
+            break;
+    }
+}
+
+static void rgb_led_hw_pwm_set_ch(TIM_TypeDef *tim, uint8 ch, rgb_led_type_t type, uint8 val)
+{
+    if ((tim == NULL) || (ch < 1U) || (ch > 4U)) { return; }
+
+    uint8 effective = (type == RGB_LED_COMMON_ANODE) ? (uint8)(255U - val) : val;
+    /* ARR = 255: CCR=0 -> strictly 0% high; CCR=256 (> ARR) -> strictly 100% high */
+    uint32 ccr = (effective >= 255U) ? 256UL : (uint32)effective;
+
+    switch (ch) {
+        case 1U: tim->CCR1 = ccr; break;
+        case 2U: tim->CCR2 = ccr; break;
+        case 3U: tim->CCR3 = ccr; break;
+        case 4U: tim->CCR4 = ccr; break;
+        default: break;
+    }
 }
 
 static void rgb_led_update_active_val(rgb_led_t *led)
@@ -279,27 +456,28 @@ static void rgb_led_update_active_val(rgb_led_t *led)
 
 static void rgb_led_write_channel(GPIO_TypeDef *port, uint16 pin, rgb_led_type_t type, bool state)
 {
-    /* Common Cathode: High = ON, Low = OFF.
-     * Common Anode  : Low = ON, High = OFF.
-     */
-    bool pin_high;
-
-    if (type == RGB_LED_COMMON_ANODE) {
-        pin_high = !state;
-    } else {
-        pin_high = state;
-    }
+    bool pin_high = (type == RGB_LED_COMMON_ANODE) ? !state : state;
 
     if (pin_high) {
-        port->BSRR = (uint32)pin;          /* Set pin HIGH */
+        port->BSRR = (uint32)pin;
     } else {
-        port->BSRR = ((uint32)pin) << 16U; /* Set pin LOW  */
+        port->BSRR = ((uint32)pin) << 16U;
     }
 }
 
-static void rgb_led_apply_static(rgb_led_t *led)
+static void rgb_led_apply_output(rgb_led_t *led, bool output_on)
 {
-    rgb_led_write_channel(led->red_port,   led->red_pin,   led->type, (led->active_val.r > 127U));
-    rgb_led_write_channel(led->green_port, led->green_pin, led->type, (led->active_val.g > 127U));
-    rgb_led_write_channel(led->blue_port,  led->blue_pin,  led->type, (led->active_val.b > 127U));
+    uint8 r = output_on ? led->active_val.r : 0U;
+    uint8 g = output_on ? led->active_val.g : 0U;
+    uint8 b = output_on ? led->active_val.b : 0U;
+
+    if (led->tim != NULL) {
+        rgb_led_hw_pwm_set_ch(led->tim, led->red_ch,   led->type, r);
+        rgb_led_hw_pwm_set_ch(led->tim, led->green_ch, led->type, g);
+        rgb_led_hw_pwm_set_ch(led->tim, led->blue_ch,  led->type, b);
+    } else {
+        rgb_led_write_channel(led->red_port,   led->red_pin,   led->type, (r > 127U));
+        rgb_led_write_channel(led->green_port, led->green_pin, led->type, (g > 127U));
+        rgb_led_write_channel(led->blue_port,  led->blue_pin,  led->type, (b > 127U));
+    }
 }

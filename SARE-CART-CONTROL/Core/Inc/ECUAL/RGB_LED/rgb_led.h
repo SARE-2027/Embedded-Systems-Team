@@ -10,12 +10,12 @@
 /******************* Section 2 : Macros Declarations *******************/
 
 /* --- Driver Version --- */
-#define RGB_LED_VERSION_MAJOR         (1U)
+#define RGB_LED_VERSION_MAJOR         (2U)
 #define RGB_LED_VERSION_MINOR         (0U)
 #define RGB_LED_VERSION_PATCH         (0U)
 
 /* --- Pin Encoding Macro: RGB_LED_PIN(port, pin_number) ---
- * Example: RGB_LED_PIN(A, 0) -> PA0, RGB_LED_PIN(B, 5) -> PB5
+ * Example: RGB_LED_PIN(A, 0) -> PA0, RGB_LED_PIN(B, 7) -> PB7
  */
 #define RGB_LED_PORT_A                (0U)
 #define RGB_LED_PORT_B                (1U)
@@ -25,8 +25,12 @@
 #define RGB_LED_PORT_H                (7U)
 #define RGB_LED_PIN(port, num)        ((uint8)(((uint8)RGB_LED_PORT_##port << 4U) | ((uint8)(num) & 0x0FU)))
 
-/* --- Software PWM Resolution --- */
-#define RGB_LED_PWM_STEPS             (32U)    /* 32-level software PWM for smooth color blending */
+/* --- Software PWM Fallback Resolution --- */
+#define RGB_LED_PWM_STEPS             (32U)
+
+/* --- Hardware PWM Configuration --- */
+#define RGB_LED_HW_PWM_FREQ_HZ        (1000000UL) /* 1 MHz counter clock -> ~3.9 kHz PWM */
+#define RGB_LED_HW_PWM_ARR            (255U)      /* 8-bit native resolution (0..255)    */
 
 /******************* Section 3 : Macros Functions Declarations **************/
 
@@ -64,6 +68,15 @@ typedef enum {
     RGB_COLOR_CUSTOM              /* Custom RGB via rgb_led_set_rgb */
 } rgb_color_t;
 
+/* Non-Blocking Visual Blink / Pattern Mode (driven in rgb_led_task) */
+typedef enum {
+    RGB_PATTERN_SOLID = 0,        /* Steady ON */
+    RGB_PATTERN_BLINK_SLOW,       /* 1000 ms period (500ms ON / 500ms OFF) */
+    RGB_PATTERN_BLINK_NORMAL,     /*  600 ms period (300ms ON / 300ms OFF) */
+    RGB_PATTERN_BLINK_FAST,       /*  260 ms period (130ms ON / 130ms OFF) */
+    RGB_PATTERN_BLINK_DOUBLE      /* Double flash + pause (120/120/120/640 ms) */
+} rgb_pattern_t;
+
 /* RGB Color Triple (0 - 255 per channel) */
 typedef struct {
     uint8 r;
@@ -73,10 +86,15 @@ typedef struct {
 
 /* Configuration Struct */
 typedef struct {
-    uint8          red_pin;       /* e.g., RGB_LED_PIN(B, 5) */
-    uint8          green_pin;     /* e.g., RGB_LED_PIN(B, 6) */
-    uint8          blue_pin;      /* e.g., RGB_LED_PIN(B, 7) */
+    uint8          red_pin;       /* e.g., RGB_LED_PIN(B, 7) */
+    uint8          green_pin;     /* e.g., RGB_LED_PIN(B, 8) */
+    uint8          blue_pin;      /* e.g., RGB_LED_PIN(B, 9) */
     rgb_led_type_t type;          /* Common Anode or Cathode */
+    TIM_TypeDef   *tim;           /* Optional Hardware PWM Timer (e.g. TIM4) or NULL for GPIO */
+    uint8          red_ch;        /* Timer channel 1..4 for Red   (if tim != NULL) */
+    uint8          green_ch;      /* Timer channel 1..4 for Green (if tim != NULL) */
+    uint8          blue_ch;       /* Timer channel 1..4 for Blue  (if tim != NULL) */
+    uint8          tim_af;        /* GPIO Alternate Function (e.g. GPIO_AF2_TIM4) */
 } rgb_led_cfg_t;
 
 /* Driver Instance Handle */
@@ -88,84 +106,33 @@ typedef struct {
     GPIO_TypeDef   *blue_port;
     uint16          blue_pin;
     rgb_led_type_t  type;
+    TIM_TypeDef    *tim;
+    uint8           red_ch;
+    uint8           green_ch;
+    uint8           blue_ch;
     rgb_color_t     current_color;
+    rgb_pattern_t   pattern;
     rgb_color_val_t target_val;
     rgb_color_val_t active_val;   /* Target scaled by brightness */
     uint8           brightness;   /* Brightness percentage: 0 - 100 % */
-    uint8           pwm_step;     /* Software PWM counter: 0 - (RGB_LED_PWM_STEPS - 1) */
+    uint8           pwm_step;     /* Software PWM counter if tim == NULL */
+    uint32          pattern_tick; /* Phase start tick for blink engine */
+    bool            blink_phase_on;
     bool            is_on;
 } rgb_led_t;
 
 /*************** Section 5 : Software Interfaces Declarations (APIs) ***************/
 
-/**
- * @brief  Initialize the RGB LED driver instance with specified pins and connection type.
- * @param  led  Pointer to instance handle.
- * @param  cfg  Pointer to configuration structure.
- * @retval E_OK on success, E_NOT_OK on invalid parameters.
- */
 Std_ReturnType rgb_led_init(rgb_led_t *led, const rgb_led_cfg_t *cfg);
-
-/**
- * @brief  Set the RGB LED to one of the rich preset colors from rgb_color_t enum.
- * @param  led    Pointer to instance handle.
- * @param  color  Preset color from enum (e.g. RGB_COLOR_RED, RGB_COLOR_PURPLE).
- * @retval E_OK on success, E_NOT_OK on failure.
- */
 Std_ReturnType rgb_led_set_color(rgb_led_t *led, rgb_color_t color);
-
-/**
- * @brief  Set any custom RGB color by specifying 0-255 values for Red, Green, and Blue.
- * @param  led  Pointer to instance handle.
- * @param  r    Red intensity   (0 - 255)
- * @param  g    Green intensity (0 - 255)
- * @param  b    Blue intensity  (0 - 255)
- * @retval E_OK on success, E_NOT_OK on failure.
- */
 Std_ReturnType rgb_led_set_rgb(rgb_led_t *led, uint8 r, uint8 g, uint8 b);
-
-/**
- * @brief  Set the overall brightness percentage without changing the hue.
- * @param  led             Pointer to instance handle.
- * @param  brightness_pct  0 to 100 %
- * @retval E_OK on success, E_NOT_OK on failure.
- */
+Std_ReturnType rgb_led_set_pattern(rgb_led_t *led, rgb_color_t color, rgb_pattern_t pattern);
 Std_ReturnType rgb_led_set_brightness(rgb_led_t *led, uint8 brightness_pct);
-
-/**
- * @brief  Turn off the RGB LED completely.
- * @param  led  Pointer to instance handle.
- * @retval E_OK on success, E_NOT_OK on failure.
- */
 Std_ReturnType rgb_led_off(rgb_led_t *led);
-
-/**
- * @brief  Toggle the RGB LED (turns off if on, or restores previous color if off).
- * @param  led  Pointer to instance handle.
- * @retval E_OK on success, E_NOT_OK on failure.
- */
 Std_ReturnType rgb_led_toggle(rgb_led_t *led);
-
-/**
- * @brief  Get the current color preset of the RGB LED.
- * @param  led  Pointer to instance handle.
- * @retval Current rgb_color_t.
- */
 rgb_color_t    rgb_led_get_color(const rgb_led_t *led);
-
-/**
- * @brief  Get the current raw RGB component values (0-255).
- * @param  led  Pointer to instance handle.
- * @param  out  Pointer to output rgb_color_val_t structure.
- * @retval E_OK on success, E_NOT_OK on failure.
- */
+rgb_pattern_t  rgb_led_get_pattern(const rgb_led_t *led);
 Std_ReturnType rgb_led_get_rgb(const rgb_led_t *led, rgb_color_val_t *out);
-
-/**
- * @brief  Cooperative service task for software PWM color blending.
- *         Call periodically from ecual_task() or SysTick.
- * @param  led  Pointer to instance handle.
- */
 void           rgb_led_task(rgb_led_t *led);
 
 #endif /* __RGB_LED_H */

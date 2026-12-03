@@ -14,6 +14,28 @@
 
 /************** Section 4 : Static / Private Variables & Presets **************/
 
+/* Note arrays below include short NOTE_REST gaps between distinct notes so
+ * BOTH Active (DC on/off) and Passive (PWM pitch) buzzers sound crisp & distinct.
+ */
+
+/* NFC Tag Tapped (E6 -> G6) */
+static const buzzer_note_t s_melody_nfc_read[] = {
+    { NOTE_E6,  55U },
+    { NOTE_REST, 25U },
+    { NOTE_G6,  85U }
+};
+
+/* Cart Activated (NFC + POS Visa OK): crisp triple ascending chime */
+static const buzzer_note_t s_melody_cart_ready[] = {
+    { NOTE_C5,  65U },
+    { NOTE_REST, 20U },
+    { NOTE_E5,  65U },
+    { NOTE_REST, 20U },
+    { NOTE_G5,  65U },
+    { NOTE_REST, 20U },
+    { NOTE_C6, 150U }
+};
+
 /* Upbeat ascending chime (C6 -> E6): Item put into cart */
 static const buzzer_note_t s_melody_item_added[] = {
     { NOTE_C6,  70U },
@@ -28,19 +50,50 @@ static const buzzer_note_t s_melody_item_removed[] = {
     { NOTE_C6, 110U }
 };
 
-/* Dual low harsh warning buzz (A4 x 2): Weight mismatch / Scan error */
+/* Harsh warning buzz: Camera confusion / Weight mismatch */
 static const buzzer_note_t s_melody_cart_error[] = {
     { NOTE_A4, 130U },
-    { NOTE_REST, 60U },
-    { NOTE_A4, 200U }
+    { NOTE_REST, 55U },
+    { NOTE_A4, 130U },
+    { NOTE_REST, 55U },
+    { NOTE_G4, 220U }
 };
 
 /* Happy 4-tone victory arpeggio: Checkout / Payment successful */
 static const buzzer_note_t s_melody_success[] = {
-    { NOTE_C5,  80U },
-    { NOTE_E5,  80U },
-    { NOTE_G5,  80U },
+    { NOTE_C5,  75U },
+    { NOTE_REST, 20U },
+    { NOTE_E5,  75U },
+    { NOTE_REST, 20U },
+    { NOTE_G5,  75U },
+    { NOTE_REST, 20U },
     { NOTE_C6, 220U }
+};
+
+/* Gentle return home chime: Cart placed back in dock */
+static const buzzer_note_t s_melody_docked[] = {
+    { NOTE_C6,  70U },
+    { NOTE_REST, 20U },
+    { NOTE_G5,  70U },
+    { NOTE_REST, 20U },
+    { NOTE_C5, 160U }
+};
+
+/* Two-tone ding-dong: Customer pressed button to call staff */
+static const buzzer_note_t s_melody_staff_call[] = {
+    { NOTE_A5,  90U },
+    { NOTE_REST, 45U },
+    { NOTE_E6, 180U }
+};
+
+/* Urgent alarm burst: Theft / Exit detected */
+static const buzzer_note_t s_melody_theft_alarm[] = {
+    { NOTE_A5, 140U },
+    { NOTE_REST, 30U },
+    { NOTE_E5, 140U },
+    { NOTE_REST, 30U },
+    { NOTE_A5, 140U },
+    { NOTE_REST, 200U }
 };
 
 /* Warm power-on welcome chime: System Boot */
@@ -351,6 +404,14 @@ Std_ReturnType buzzer_play_preset(buzzer_t *bz, buzzer_preset_t preset)
     }
 
     switch (preset) {
+        case BUZZER_MELODY_NFC_READ:
+            return buzzer_play_melody(bz, s_melody_nfc_read,
+                                      sizeof(s_melody_nfc_read) / sizeof(s_melody_nfc_read[0]));
+
+        case BUZZER_MELODY_CART_READY:
+            return buzzer_play_melody(bz, s_melody_cart_ready,
+                                      sizeof(s_melody_cart_ready) / sizeof(s_melody_cart_ready[0]));
+
         case BUZZER_MELODY_ITEM_ADDED:
             return buzzer_play_melody(bz, s_melody_item_added,
                                       sizeof(s_melody_item_added) / sizeof(s_melody_item_added[0]));
@@ -366,6 +427,18 @@ Std_ReturnType buzzer_play_preset(buzzer_t *bz, buzzer_preset_t preset)
         case BUZZER_MELODY_SUCCESS:
             return buzzer_play_melody(bz, s_melody_success,
                                       sizeof(s_melody_success) / sizeof(s_melody_success[0]));
+
+        case BUZZER_MELODY_DOCKED:
+            return buzzer_play_melody(bz, s_melody_docked,
+                                      sizeof(s_melody_docked) / sizeof(s_melody_docked[0]));
+
+        case BUZZER_MELODY_STAFF_CALL:
+            return buzzer_play_melody(bz, s_melody_staff_call,
+                                      sizeof(s_melody_staff_call) / sizeof(s_melody_staff_call[0]));
+
+        case BUZZER_MELODY_THEFT_ALARM:
+            return buzzer_play_melody(bz, s_melody_theft_alarm,
+                                      sizeof(s_melody_theft_alarm) / sizeof(s_melody_theft_alarm[0]));
 
         case BUZZER_MELODY_BOOT:
             return buzzer_play_melody(bz, s_melody_boot,

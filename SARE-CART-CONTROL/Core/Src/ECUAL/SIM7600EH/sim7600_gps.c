@@ -890,6 +890,12 @@ static void m_pump(void)
 
 /******************* Section 7 : Public APIs Implementation *******************/
 
+/* Overridable yield hook so AT waits cooperate cleanly under FreeRTOS (osDelay) */
+__attribute__((weak)) void sim7600_gps_yield_ms(uint32 ms)
+{
+    HAL_Delay(ms);
+}
+
 Std_ReturnType sim7600_gps_init(const sim7600_gps_cfg_t *cfg)
 {
     if ((NULL == cfg) || (NULL == cfg->port_cfg))
@@ -957,20 +963,24 @@ void sim7600_gps_task(void)
 
     uint32 now = HAL_GetTick();
 
-    /* 1. Poll live GPS information via AT+CGPSINFO every 1000 ms */
+    /* 1. Asynchronous non-blocking poll via AT+CGPSINFO every 1000 ms
+     *    (+CGPSINFO response is parsed automatically by m_pump() without stalling RTOS)
+     */
     if ((now - last_poll_tick) >= 1000UL)
     {
         last_poll_tick = now;
-        (void)sim7600_gps_send_at("AT+CGPSINFO", NULL, 0U, 400UL);
+        (void)sim7600_port_send(m_gps.port_copy.uart_id,
+                                (const uint8 *)"AT+CGPSINFO\r\n", 13U, 20UL);
     }
 
-    /* 2. Auto-recovery: If no data received, ensure GNSS power is ON every 5000 ms */
+    /* 2. Auto-recovery: If no data received, ensure GNSS power is ON every 10000 ms */
     if (0UL == m_gps.data.timestamp_ms)
     {
-        if ((now - last_retry_tick) >= 5000UL)
+        if ((now - last_retry_tick) >= 10000UL)
         {
             last_retry_tick = now;
-            (void)sim7600_gps_gnss_on(500UL);
+            (void)sim7600_port_send(m_gps.port_copy.uart_id,
+                                    (const uint8 *)"AT+CGPS=1,1\r\n", 13U, 20UL);
         }
     }
 }
@@ -1109,6 +1119,7 @@ Std_ReturnType sim7600_gps_send_at(const char *cmd, char *resp, uint16 resp_size
             m_gps.at_state = GPS_AT_IDLE;
             return E_NOT_OK;
         }
+        sim7600_gps_yield_ms(5UL);
     }
 
     /* Capture the terminal state BEFORE resetting the exchange context */

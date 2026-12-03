@@ -1,0 +1,8 @@
+../Core/Src/ECUAL/Battery/battery.c:22:15:battery_sample_once	5
+../Core/Src/ECUAL/Battery/battery.c:58:16:battery_init	6
+../Core/Src/ECUAL/Battery/battery.c:80:6:battery_task	15
+../Core/Src/ECUAL/Battery/battery.c:148:8:battery_get_mv	2
+../Core/Src/ECUAL/Battery/battery.c:153:7:battery_get_percent	2
+../Core/Src/ECUAL/Battery/battery.c:158:6:battery_is_low	2
+../Core/Src/ECUAL/Battery/battery.c:163:8:battery_get_raw_adc	2
+../Core/Src/ECUAL/Battery/battery.c:168:6:battery_is_valid	2
