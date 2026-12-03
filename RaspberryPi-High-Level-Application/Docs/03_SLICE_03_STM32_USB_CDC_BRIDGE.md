@@ -1,7 +1,7 @@
 # 03 — Slice 03: STM32 USB CDC Protocol Bridge (`Brain 1 ↔ Brain 2`)
 
 > **Slice Goal:** Establish a rock-solid, deterministic USB CDC serial bridge between `Raspberry Pi 5` (`Brain 1`) and `STM32F401RCT6` (`Brain 2`), honoring 100% of the wire protocol and strict FSM guards defined in [05_USB_PROTOCOL_COMMANDS.md](../../SARE-CART-CONTROL/Docs/05_USB_PROTOCOL_COMMANDS.md).  
-> **Depends On:** [Slice 02](02_SLICE_02_KIOSK_SHELL_AND_GOLDEN_IMAGE.md) + STM32 Black Pill (`PA11/PA12` USB-C connected to RPi 5 USB port).  
+> **Depends On:** None for Python bridge development & Mac/STM32 testing (runs **in parallel** with Slices 01 & 02 via `/dev/cu.usbmodem*` or mock PTY); on-Pi deployment & `V3.01`–`V3.07` hardware gate runs on RPi 5 after [Slice 01](01_SLICE_01_HEADLESS_OS_AND_BASE_TOOLS.md) & [Slice 02 (`v1.0-base`)](02_SLICE_02_KIOSK_SHELL_AND_GOLDEN_IMAGE.md).  
 > **Produces:** Persistent `/dev/sare_stm32` device mapping + resilient serial daemon/service + automated protocol verify suite.
 
 ---

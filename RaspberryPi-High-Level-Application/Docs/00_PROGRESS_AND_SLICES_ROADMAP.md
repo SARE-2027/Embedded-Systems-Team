@@ -47,6 +47,40 @@ flowchart TB
 
 ---
 
+## 2A. Parallel Team Execution Plan: Slices 01–03 (3 Engineers)
+
+Slices 01, 02, and 03 can be **built and verified locally in parallel by 3 engineers** with zero file-merge conflicts, then integrated onto the physical Raspberry Pi 5 in 3 short sequential sync gates (`Sync 1 → Sync 2 → Sync 3`).
+
+### Frozen Shared Contract (Must Not Change Across Branches)
+* **OS User & Host:** `sare@sare.local` (home `/home/sare/`)
+* **Runtime Root on Pi:** `/opt/sare/` (`venv/`, `config/`, `data/`, `logs/`, `models/`, `web/`, `src/`)
+* **Localhost Kiosk URL:** `http://localhost` (`127.0.0.1:80`)
+* **STM32 Serial Device:** Configurable via config/CLI (`--port /dev/sare_stm32` on Pi, `/dev/cu.usbmodem*` on Mac, `115200 8N1`)
+
+### 3-Way Work Split & File Ownership
+
+| Engineer | Slice & Git Branch | Owned Paths (Exclusive) | Parallel Work (No Blocking) | On-Pi Integration Sync Gate |
+|---|---|---|---|---|
+| **Engineer 1** | **Slice 01**<br>`feat/rpi-slice-01` | `scripts/slice_01_*`<br>`system/boot/config_sare.txt`<br>`requirements-base.txt` | Runs directly on live **RPi 5 (`sare@sare.local`)** via `ssh`/`scp` (needs only Pi + Wi-Fi). Locks `/opt/sare/venv` package versions & directory layout. | **Sync 1:** `slice_01_verify.sh` (`V1.01–V1.10`) passes on RPi 5 |
+| **Engineer 2** | **Slice 02**<br>`feat/rpi-slice-02` | `scripts/slice_02_*`<br>`scripts/golden_image/*`<br>`system/systemd/sare-kiosk.service`<br>`system/chromium/*`<br>`system/nginx/sare-placeholder*`<br>`web/placeholder/` | Works **on Mac** in parallel: writes `systemd` unit, Chromium lockdown policy JSON, `nginx` config, touch placeholder HTML (`cursor: none`), bash script syntax checks (`bash -n`), and Golden Image backup/restore scripts. | **Sync 2:** After Sync 1, deploys Slice 02 to RPi 5 → passes `V2.01–V2.08` → captures & restore-tests **`Golden Image v1.0-base`** |
+| **Engineer 3** | **Slice 03**<br>`feat/rpi-slice-03` | `scripts/slice_03_*`<br>`system/udev/99-sare-stm32.rules`<br>`system/config/stm32.yaml`<br>`src/stm32_bridge/*`<br>`tests/test_stm32_bridge*` | Works **on Mac + STM32 Black Pill** (or mock PTY) in parallel: builds & tests full USB CDC transport, `$EVT`/`$TLM`/`$ACK`/`$ERR` parser, 18-command dispatcher, FSM guards, and reconnect logic using `/dev/cu.usbmodem*` on macOS. | **Sync 3:** After `v1.0-base` capture, deploys Slice 03 via `scp`, connects STM32 to RPi 5 USB, passes `V3.01–V3.07` |
+
+```mermaid
+flowchart LR
+    subgraph PAR["Parallel Build Phase (All 3 Start Together)"]
+        E1["Engineer 1: Slice 01\n(Live RPi 5 OS & Tools)"]
+        E2["Engineer 2: Slice 02\n(Mac: Kiosk Configs, Splash & Image Scripts)"]
+        E3["Engineer 3: Slice 03\n(Mac + STM32/PTY: Serial Bridge & Tests)"]
+    end
+    E1 --> G1["Sync 1: Verify Slice 01 on Pi"]
+    E2 --> G2["Sync 2: Verify Slice 02 on Pi + Capture v1.0-base"]
+    G1 --> G2
+    G2 --> G3["Sync 3: Deploy & Verify Slice 03 on v1.0-base Pi"]
+    E3 --> G3
+```
+
+---
+
 ## 3. Master Progress Scorecard
 
 | Slice | Title | Planned Scripts | Target Gate | Completion | Status |

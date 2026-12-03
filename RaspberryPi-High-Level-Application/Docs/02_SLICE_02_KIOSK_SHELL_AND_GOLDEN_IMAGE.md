@@ -1,7 +1,7 @@
 # 02 — Slice 02: Localhost Kiosk Display & Golden Image (`v1.0-base`)
 
 > **Slice Goal:** Enable a lightweight, **no-desktop** fullscreen browser kiosk on the 7-inch Touch LCD displaying the `http://localhost` website UI, verify touch and boot behavior, and then capture + verify a **reproducible Golden Image (`v1.0-base`)** right after initialization completes.  
-> **Depends On:** [Slice 01](01_SLICE_01_HEADLESS_OS_AND_BASE_TOOLS.md) (`V1.01`–`V1.09` passing).  
+> **Depends On:** [Slice 01](01_SLICE_01_HEADLESS_OS_AND_BASE_TOOLS.md) (`V1.01`–`V1.10` passing on Pi before on-device verify; configs/scripts can be authored in parallel on Mac).  
 > **Produces:** Working localhost kiosk shell + `sare-rpi5-golden-v1.0-base.img.xz` (with SHA-256 checksum).
 
 ---
