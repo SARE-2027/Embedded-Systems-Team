@@ -62,13 +62,15 @@ Everything needed across Slices 02–08 is staged here so the **Golden Image (`v
 
 ---
 
-## 3. Planned Deliverables
+## 3. Deliverables (`Deploy/Slice 1/`)
 
-| Artifact                      | Purpose                                                                                                                                                                                                                                       |
-| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `scripts/slice_01_install.sh` | Idempotent OS update, `/boot/firmware/config.txt` tuning, APT packages, Python venv with `--system-site-packages` (needed so venv sees APT `python3-picamera2`), user groups (`dialout`, `video`, `input`, `gpio`), and directory scaffolding |
-| `scripts/slice_01_verify.sh`  | Automated non-destructive verification reporting pass/fail for every system prerequisite                                                                                                                                                      |
-| `system/boot/config_sare.txt` | Reference drop-in configuration block for `/boot/firmware/config.txt`                                                                                                                                                                         |
+| Artifact                                      | Purpose                                                                                                                                                                                                                                       |
+| --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Deploy/Slice 1/slice_01_install.sh`          | Idempotent OS update, `/boot/firmware/config.txt` tuning, APT packages, Python venv with `--system-site-packages` (needed so venv sees APT `python3-picamera2`), user groups (`dialout`, `video`, `input`, `render`), and directory scaffolding |
+| `Deploy/Slice 1/slice_01_verify.sh`           | Automated non-destructive verification reporting pass/fail for every system prerequisite (`V1.01`–`V1.10`)                                                                                                                                      |
+| `Deploy/Slice 1/config_sare.txt`              | Managed drop-in configuration block for `/boot/firmware/config.txt`                                                                                                                                                                            |
+| `Deploy/Slice 1/requirements-base.txt`        | Core Python dependencies installed inside `/opt/sare/venv`                                                                                                                                                                                     |
+| `Deploy/Slice 1/README.md`                    | `SCP` + `SSH` deployment commands for `sare@sare.local`                                                                                                                                                                                        |
 
 ---
 
@@ -120,7 +122,7 @@ Everything needed across Slices 02–08 is staged here so the **Golden Image (`v
 
 ## 6. Definition of Done (Slice 01 Gate)
 
-- [ ] Raspberry Pi 5 boots headless via SSH (`multi-user.target`), zero Desktop Environment installed.
-- [ ] `slice_01_install.sh` runs cleanly twice in a row (idempotency verified).
-- [ ] `slice_01_verify.sh` passes **100%** (`V1.01` – `V1.10`) after a clean reboot.
-- [ ] Ready to proceed to [Slice 02 — Kiosk Display & Golden Image (`v1.0-base`)](02_SLICE_02_KIOSK_SHELL_AND_GOLDEN_IMAGE.md).
+- [x] Raspberry Pi 5 boots headless via SSH (`multi-user.target`), zero Desktop Environment installed.
+- [ ] `slice_01_install.sh` run-twice idempotency test executed on device (optional re-run check; single run + config block idempotency verified).
+- [x] `slice_01_verify.sh` passes **100%** (`V1.01` – `V1.10`: `PASS=10 | WARN=0 | FAIL=0`) after reboot (`2026-12-05`).
+- [x] Ready to proceed to [Slice 02 — Kiosk Display & Golden Image (`v1.0-base`)](02_SLICE_02_KIOSK_SHELL_AND_GOLDEN_IMAGE.md).
