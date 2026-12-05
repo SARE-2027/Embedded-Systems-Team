@@ -1,0 +1,15 @@
+# Core Python packages for SARE Brain 1 (installed inside /opt/sare/venv)
+# Note: picamera2 & libcamera are inherited from APT via --system-site-packages.
+
+pyserial>=3.5,<4.0
+evdev>=1.7.0,<2.0.0
+fastapi>=0.115.0,<1.0.0
+uvicorn[standard]>=0.30.0,<1.0.0
+websockets>=12.0,<16.0
+paho-mqtt>=2.1.0,<3.0.0
+pydantic>=2.7.0,<3.0.0
+PyYAML>=6.0,<7.0
+Pillow>=10.0.0,<12.0.0
+numpy>=1.26.0,<3.0.0
+opencv-python-headless>=4.10.0,<5.0.0
+onnxruntime>=1.19.0,<2.0.0

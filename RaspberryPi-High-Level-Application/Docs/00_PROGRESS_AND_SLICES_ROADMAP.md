@@ -1,7 +1,7 @@
 # 00 — Raspberry Pi 5 (`Brain 1`) Progress Tracker & Slices Roadmap
 
 > **Subsystem:** `RaspberryPi-High-Level-Application/`  
-> **Current Status:** `0%` Implemented — **Planning Complete (`8` Slices Defined)**  
+> **Current Status:** `10%` Implemented — **Slice 01 Verified (`10/10` PASS) · Ready for Slice 02**  
 > **Cross-System Baseline:** `Brain 2 (STM32)` firmware is at `~95% SW / ~75% HW` ([00_PROJECT_OVERVIEW_AND_PROGRESS.md](../../SARE-CART-CONTROL/Docs/00_PROJECT_OVERVIEW_AND_PROGRESS.md)) · `Tier 3 (ESP32 Shelf)` has initial HX711 bring-up in [SARE-SHELF-CONTROL](../../SARE-SHELF-CONTROL/main/main.c).
 
 ---
@@ -61,7 +61,7 @@ Slices 01, 02, and 03 can be **built and verified locally in parallel by 3 engin
 
 | Engineer | Slice & Git Branch | Owned Paths (Exclusive) | Parallel Work (No Blocking) | On-Pi Integration Sync Gate |
 |---|---|---|---|---|
-| **Engineer 1** | **Slice 01**<br>`feat/rpi-slice-01` | `scripts/slice_01_*`<br>`system/boot/config_sare.txt`<br>`requirements-base.txt` | Runs directly on live **RPi 5 (`sare@sare.local`)** via `ssh`/`scp` (needs only Pi + Wi-Fi). Locks `/opt/sare/venv` package versions & directory layout. | **Sync 1:** `slice_01_verify.sh` (`V1.01–V1.10`) passes on RPi 5 |
+| **Engineer 1** | **Slice 01**<br>`feat/rpi-slice-01` | `Deploy/Slice 1/` (`slice_01_*`, `config_sare.txt`, `requirements-base.txt`) | Runs directly on live **RPi 5 (`sare@sare.local`)** via `ssh`/`scp` (needs only Pi + Wi-Fi). Locks `/opt/sare/venv` package versions & directory layout. | **Sync 1:** `slice_01_verify.sh` (`V1.01–V1.10`) passes on RPi 5 |
 | **Engineer 2** | **Slice 02**<br>`feat/rpi-slice-02` | `scripts/slice_02_*`<br>`scripts/golden_image/*`<br>`system/systemd/sare-kiosk.service`<br>`system/chromium/*`<br>`system/nginx/sare-placeholder*`<br>`web/placeholder/` | Works **on Mac** in parallel: writes `systemd` unit, Chromium lockdown policy JSON, `nginx` config, touch placeholder HTML (`cursor: none`), bash script syntax checks (`bash -n`), and Golden Image backup/restore scripts. | **Sync 2:** After Sync 1, deploys Slice 02 to RPi 5 → passes `V2.01–V2.08` → captures & restore-tests **`Golden Image v1.0-base`** |
 | **Engineer 3** | **Slice 03**<br>`feat/rpi-slice-03` | `scripts/slice_03_*`<br>`system/udev/99-sare-stm32.rules`<br>`system/config/stm32.yaml`<br>`src/stm32_bridge/*`<br>`tests/test_stm32_bridge*` | Works **on Mac + STM32 Black Pill** (or mock PTY) in parallel: builds & tests full USB CDC transport, `$EVT`/`$TLM`/`$ACK`/`$ERR` parser, 18-command dispatcher, FSM guards, and reconnect logic using `/dev/cu.usbmodem*` on macOS. | **Sync 3:** After `v1.0-base` capture, deploys Slice 03 via `scp`, connects STM32 to RPi 5 USB, passes `V3.01–V3.07` |
 
@@ -85,7 +85,7 @@ flowchart LR
 
 | Slice | Title | Planned Scripts | Target Gate | Completion | Status |
 |---|---|---|---|---|---|
-| **Slice 01** | [Headless OS & Base Tools](01_SLICE_01_HEADLESS_OS_AND_BASE_TOOLS.md) | `slice_01_install.sh`<br>`slice_01_verify.sh` | OS Lite 64-bit, zero Desktop, base Python/Web/Vision/DB tools ready, power healthy | **`0%`** | Planned |
+| **Slice 01** | [Headless OS & Base Tools](01_SLICE_01_HEADLESS_OS_AND_BASE_TOOLS.md) | `Deploy/Slice 1/slice_01_install.sh`<br>`Deploy/Slice 1/slice_01_verify.sh` | OS Lite 64-bit, zero Desktop, base Python/Web/Vision/DB tools ready, power healthy | **`100%`** | **Done (`2026-12-05`)** |
 | **Slice 02** | [Kiosk Display & Golden Image (`v1.0-base`)](02_SLICE_02_KIOSK_SHELL_AND_GOLDEN_IMAGE.md) | `slice_02_install.sh`<br>`slice_02_verify.sh` | 7" Touch LCD auto-boots fullscreen Chromium to `localhost` + `v1.0-base.img.xz` verified | **`0%`** | Planned |
 | **Slice 03** | [STM32 USB CDC Bridge](03_SLICE_03_STM32_USB_CDC_BRIDGE.md) | `slice_03_install.sh`<br>`slice_03_verify.sh` | `/dev/sare_stm32` locked, `$TLM`/`$EVT` parsed, all 18 `CMD:` + FSM guards verified | **`0%`** | Planned |
 | **Slice 04** | [Dual CSI Cameras & AI Vision](04_SLICE_04_DUAL_CSI_CAMERAS_AND_VISION.md) | `slice_04_install.sh`<br>`slice_04_verify.sh` | Both CSI Camera Module 3 sensors mapped (`SH=1`/`SH=2`) + inference within latency budget | **`0%`** | Planned |
@@ -100,10 +100,10 @@ flowchart LR
 
 | Area | Weight | Current % | Notes |
 |---|---|---|---|
-| **OS, Tooling & Golden Image Foundation (Slices 01–02)** | `20%` | `0%` | Must complete first before writing application services |
+| **OS, Tooling & Golden Image Foundation (Slices 01–02)** | `20%` | `50%` | **Slice 01 Done (`10%` overall)**; Slice 02 (Kiosk + `v1.0-base`) next |
 | **Hardware Bridges: STM32, Dual CSI, Barcode, POS (Slices 03–05)** | `40%` | `0%` | Can be bench-verified incrementally as physical peripherals connect |
 | **Application & Integration: Localhost UI, ESP32 Fusion, E2E (Slices 06–08)** | `40%` | `0%` | Completes autonomous cart & graduation demo readiness |
-| **Total `RaspberryPi-High-Level-Application` Progress** | **`100%`** | **`0%`** | **Planning Phase Complete — Ready to Execute Slice 01** |
+| **Total `RaspberryPi-High-Level-Application` Progress** | **`100%`** | **`10%`** | **Slice 01 Verified (`V1.01–V1.10` PASS) — Ready for Slice 02** |
 
 ---
 

@@ -1,0 +1,17 @@
+============================================================
+ SARE Slice 01 Verify Gate (V1.01 - V1.10)
+ Host: sare | User: sare | Date: 2026-12-05 17:12:36
+============================================================
+[PASS] V1.01  Architecture=aarch64, Board='Raspberry Pi 5 Model B Rev 1.1'
+[PASS] V1.02  Boot target=multi-user.target, zero Desktop GUI managers installed
+[PASS] V1.03  throttled=0x0, temp=42.8'C (< 70.0°C)
+[PASS] V1.04  /boot/firmware/config.txt updated and active in firmware (usb_max_current_enable=1)
+[PASS] V1.05  User 'sare' groups include dialout, video, input, render
+[PASS] V1.06  All core CLI tools present (git, sqlite3, mosquitto, nginx, picocom, rpicam-hello, vcgencmd, ...)
+[PASS] V1.07  Venv (/opt/sare/venv/bin/python) imports verified: serial,evdev,fastapi,uvicorn,websockets,paho.mqtt.client,picamera2,cv2,sqlite3,onnxruntime,yaml,PIL,numpy
+[PASS] V1.08  /opt/sare/* directories ready; nginx=active, mosquitto=active
+[PASS] V1.09  Free disk=7758 MB (>= 4096 MB), Idle RAM used=284 MB (< 500 MB)
+[PASS] V1.10  sshd=active/enabled and authorized_keys present for passwordless SSH/SCP
+============================================================
+ Summary: PASS=10 | WARN=0 | FAIL=0
+============================================================

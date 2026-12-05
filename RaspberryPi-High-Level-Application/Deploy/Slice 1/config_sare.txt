@@ -1,0 +1,13 @@
+# SARE Smart Cart — Raspberry Pi 5 Boot Overrides (Slice 01)
+# Appended/updated idempotently inside /boot/firmware/config.txt under [all].
+
+[all]
+# Allow full USB downstream current (> 600 mA) when powered from a 5V/3A bank
+# instead of an official 5V/5A USB-PD supply (still monitor vcgencmd get_throttled).
+usb_max_current_enable=1
+
+# Ensure automatic detection for both MIPI CSI ports (2x Pi Camera Module 3 / IMX708).
+camera_auto_detect=1
+
+# Optional: uncomment in Slice 08 if Bluetooth is unused to reduce idle power draw.
+# dtoverlay=disable-bt
